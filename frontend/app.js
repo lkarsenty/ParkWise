@@ -1,79 +1,12 @@
-const parkingPlaces = [
-  {
-    id: "dizengoff-center",
-    name: "Dizengoff Center Parking",
-    address: "50 Dizengoff St, Tel Aviv",
-    lat: 32.0751,
-    lng: 34.7752,
-    walkMinutes: 4,
-    distanceMeters: 320,
-    openNow: true,
-    covered: true,
-    defaultPrice: {
-      amount: 18,
-      currency: "ILS",
-      type: "hour",
-      note: "Mall parking estimate",
-      observedAt: "2026-05-01"
-    }
-  },
-  {
-    id: "gan-hair",
-    name: "Gan HaIr Garage",
-    address: "71 Ibn Gabirol St, Tel Aviv",
-    lat: 32.0802,
-    lng: 34.7815,
-    walkMinutes: 9,
-    distanceMeters: 760,
-    openNow: true,
-    covered: true,
-    defaultPrice: null
-  },
-  {
-    id: "bugrashov-lot",
-    name: "Bograshov Street Lot",
-    address: "Bograshov St, Tel Aviv",
-    lat: 32.0767,
-    lng: 34.7695,
-    walkMinutes: 7,
-    distanceMeters: 590,
-    openNow: false,
-    covered: false,
-    defaultPrice: {
-      amount: 35,
-      currency: "ILS",
-      type: "flat",
-      note: "Evening flat rate",
-      observedAt: "2026-04-25"
-    }
-  },
-  {
-    id: "habima-square",
-    name: "Habima Square Garage",
-    address: "Tarsat Ave, Tel Aviv",
-    lat: 32.0734,
-    lng: 34.7798,
-    walkMinutes: 11,
-    distanceMeters: 880,
-    openNow: true,
-    covered: true,
-    defaultPrice: {
-      amount: 16,
-      currency: "ILS",
-      type: "hour",
-      note: "User estimate from posted sign",
-      observedAt: "2026-04-28"
-    }
-  }
-];
-
-const STORAGE_KEY = "parkwise-price-reports";
+const API_BASE_URL = "http://127.0.0.1:8000";
 
 const state = {
   address: "",
   filter: "all",
   sort: "walk",
-  prices: loadPrices()
+  parkingPlaces: [],
+  isLoading: false,
+  error: ""
 };
 
 const searchForm = document.querySelector("#search-form");
@@ -91,9 +24,10 @@ const observedAtInput = document.querySelector("#observed-at");
 
 observedAtInput.valueAsDate = new Date();
 
-searchForm.addEventListener("submit", (event) => {
+searchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   state.address = addressInput.value.trim();
+  await searchParking();
   render();
 });
 
@@ -110,11 +44,12 @@ filterButtons.forEach((button) => {
   });
 });
 
-priceForm.addEventListener("submit", (event) => {
+priceForm.addEventListener("submit", async (event) => {
   if (event.submitter?.value === "cancel") {
     return;
   }
 
+  event.preventDefault();
   const placeId = placeIdInput.value;
   const amount = Number(document.querySelector("#price-amount").value);
   const type = document.querySelector("#price-type").value;
@@ -122,17 +57,16 @@ priceForm.addEventListener("submit", (event) => {
   const note = document.querySelector("#price-note").value.trim();
   const observedAt = document.querySelector("#observed-at").value;
 
-  state.prices[placeId] = {
-    amount,
-    type,
-    currency,
-    note,
-    observedAt,
-    source: "User reported"
-  };
-
-  savePrices(state.prices);
-  render();
+  try {
+    await savePriceReport(placeId, { amount, type, currency, note, observedAt });
+    priceDialog.close();
+    await searchParking();
+    render();
+  } catch (error) {
+    state.error = "The price report could not be saved. Check that the backend is running.";
+    priceDialog.close();
+    render();
+  }
 });
 
 resultsEl.addEventListener("click", (event) => {
@@ -141,7 +75,7 @@ resultsEl.addEventListener("click", (event) => {
     return;
   }
 
-  const place = parkingPlaces.find((item) => item.id === button.dataset.pricePlace);
+  const place = state.parkingPlaces.find((item) => item.id === button.dataset.pricePlace);
   if (!place) {
     return;
   }
@@ -156,8 +90,18 @@ function render() {
   resultsEl.innerHTML = "";
   resultCountEl.textContent = `${results.length} ${results.length === 1 ? "result" : "results"}`;
   searchContextEl.textContent = state.address
-    ? `Mock results near ${state.address}`
+    ? `Results near ${state.address}`
     : "Enter a destination to compare options.";
+
+  if (state.error) {
+    resultsEl.appendChild(createMessageState("Connection issue", state.error));
+    return;
+  }
+
+  if (state.isLoading) {
+    resultsEl.appendChild(createMessageState("Searching parking options", "Loading results from the ParkWise API."));
+    return;
+  }
 
   if (!state.address) {
     resultsEl.appendChild(createEmptyState());
@@ -170,7 +114,7 @@ function render() {
 }
 
 function getVisiblePlaces() {
-  return parkingPlaces
+  return state.parkingPlaces
     .filter((place) => {
       const price = getBestPrice(place);
       if (state.filter === "price") return Boolean(price);
@@ -256,9 +200,19 @@ function createEmptyState() {
   empty.className = "empty-state";
   empty.innerHTML = `
     <h3>Start with a destination</h3>
-    <p>Version one uses mock Tel Aviv parking data so the product flow works before adding live map APIs.</p>
+    <p>The current backend returns mock Tel Aviv parking data while the API and database flow are being built.</p>
   `;
   return empty;
+}
+
+function createMessageState(title, message) {
+  const stateEl = document.createElement("div");
+  stateEl.className = "empty-state";
+  stateEl.innerHTML = `
+    <h3>${title}</h3>
+    <p>${message}</p>
+  `;
+  return stateEl;
 }
 
 function openPriceDialog(place) {
@@ -274,7 +228,7 @@ function openPriceDialog(place) {
 }
 
 function getBestPrice(place) {
-  return state.prices[place.id] || place.defaultPrice;
+  return place.reportedPrice || place.defaultPrice;
 }
 
 function getPriceAmount(place) {
@@ -323,15 +277,46 @@ function appleMapsUrl(place) {
   return `https://maps.apple.com/?daddr=${place.lat},${place.lng}&dirflg=w`;
 }
 
-function loadPrices() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  return saved ? JSON.parse(saved) : {};
-}
-
-function savePrices(prices) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(prices));
-}
-
 function today() {
   return new Date().toISOString().slice(0, 10);
+}
+
+async function searchParking() {
+  if (!state.address) {
+    state.parkingPlaces = [];
+    return;
+  }
+
+  state.isLoading = true;
+  state.error = "";
+  render();
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/parking/search?address=${encodeURIComponent(state.address)}`);
+    if (!response.ok) {
+      throw new Error("The parking search request failed.");
+    }
+
+    const data = await response.json();
+    state.parkingPlaces = data.results;
+  } catch (error) {
+    state.error = "Start the FastAPI backend, then try the search again.";
+    state.parkingPlaces = [];
+  } finally {
+    state.isLoading = false;
+  }
+}
+
+async function savePriceReport(placeId, report) {
+  const response = await fetch(`${API_BASE_URL}/api/parking/${placeId}/prices`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(report)
+  });
+
+  if (!response.ok) {
+    throw new Error("The price report could not be saved.");
+  }
 }
