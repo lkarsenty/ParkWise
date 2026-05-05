@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ParkWise</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="search-panel" aria-labelledby="app-title">
+        <div class="brand-row">
+          <div class="brand-mark" aria-hidden="true">P</div>
+          <div>
+            <h1 id="app-title">ParkWise</h1>
+            <p>Find nearby parking by walking time and crowd-reported prices.</p>
+          </div>
+        </div>
+
+        <form id="search-form" class="search-form">
+          <label for="address">Destination address</label>
+          <div class="search-row">
+            <input
+              id="address"
+              name="address"
+              type="text"
+              autocomplete="street-address"
+              placeholder="Example: Dizengoff Center, Tel Aviv"
+              required
+            />
+            <button type="submit">Search</button>
+          </div>
+        </form>
+
+        <div class="filters" aria-label="Parking filters">
+          <button class="filter is-active" type="button" data-filter="all">All</button>
+          <button class="filter" type="button" data-filter="price">Has price</button>
+          <button class="filter" type="button" data-filter="covered">Covered</button>
+          <button class="filter" type="button" data-filter="open">Open now</button>
+        </div>
+      </section>
+
+      <section class="content-grid">
+        <aside class="map-panel" aria-label="Parking map preview">
+          <div class="map-canvas">
+            <div class="route-line"></div>
+            <div class="destination-pin">Destination</div>
+            <div class="parking-pin pin-one">A</div>
+            <div class="parking-pin pin-two">B</div>
+            <div class="parking-pin pin-three">C</div>
+          </div>
+          <div class="map-summary">
+            <span id="result-count">0 results</span>
+            <span id="sort-label">Sorted by walking time</span>
+          </div>
+        </aside>
+
+        <section class="results-panel" aria-labelledby="results-title">
+          <div class="panel-header">
+            <div>
+              <h2 id="results-title">Nearby parking</h2>
+              <p id="search-context">Enter a destination to compare options.</p>
+            </div>
+            <select id="sort-select" aria-label="Sort results">
+              <option value="walk">Walking time</option>
+              <option value="price">Lowest price</option>
+              <option value="distance">Distance</option>
+            </select>
+          </div>
+
+          <div id="results" class="results-list"></div>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="price-dialog" class="price-dialog">
+      <form id="price-form" method="dialog">
+        <div class="dialog-header">
+          <div>
+            <h2>Add price report</h2>
+            <p id="dialog-place-name"></p>
+          </div>
+          <button class="icon-button" value="cancel" type="submit" aria-label="Close">x</button>
+        </div>
+
+        <input id="place-id" type="hidden" />
+
+        <div class="field-grid">
+          <label>
+            Amount
+            <input id="price-amount" type="number" min="0" step="0.5" required />
+          </label>
+
+          <label>
+            Currency
+            <select id="price-currency">
+              <option value="ILS">ILS</option>
+              <option value="USD">USD</option>
+              <option value="EUR">EUR</option>
+            </select>
+          </label>
+
+          <label>
+            Price type
+            <select id="price-type">
+              <option value="hour">Per hour</option>
+              <option value="day">Per day</option>
+              <option value="flat">Flat rate</option>
+              <option value="free">Free</option>
+            </select>
+          </label>
+
+          <label>
+            Observed date
+            <input id="observed-at" type="date" required />
+          </label>
+        </div>
+
+        <label>
+          Note
+          <textarea id="price-note" rows="3" placeholder="Example: first 30 minutes free"></textarea>
+        </label>
+
+        <menu class="dialog-actions">
+          <button value="cancel" type="submit">Cancel</button>
+          <button id="save-price" value="default" type="submit">Save price</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <script src="app.js"></script>
+  </body>
+</html>
